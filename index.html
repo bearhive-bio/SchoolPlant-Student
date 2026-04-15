@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>學生端 - 校園植物挑戰</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-50 text-slate-900 font-sans antialiased flex justify-center items-center min-h-screen p-4">
+
+    <div class="w-full max-w-md bg-white p-6 md:p-8 rounded-2xl shadow-xl border border-slate-100" id="mainContainer">
+
+        <div id="loginScreen">
+            <div class="text-center mb-8">
+                <span class="text-5xl block mb-4">🌿</span>
+                <h1 class="text-2xl font-black text-emerald-600">校園植物辨識挑戰</h1>
+                <p class="text-slate-500 text-sm mt-2">請填寫基本資料開始測驗</p>
+            </div>
+            
+            <div class="space-y-4">
+                <div class="flex gap-4">
+                    <input type="text" id="stuClass" placeholder="班級 (如: 701)" class="w-1/2 border border-slate-300 p-3 rounded-xl outline-none focus:ring-2 focus:ring-emerald-500 transition">
+                    <input type="number" id="stuSeat" placeholder="座號 (如: 15)" class="w-1/2 border border-slate-300 p-3 rounded-xl outline-none focus:ring-2 focus:ring-emerald-500 transition">
+                </div>
+                <input type="text" id="stuName" placeholder="姓名 (如: 王小明)" class="w-full border border-slate-300 p-3 rounded-xl outline-none focus:ring-2 focus:ring-emerald-500 transition">
+                
+                <select id="stuRoute" class="w-full border border-slate-300 p-3 rounded-xl outline-none focus:ring-2 focus:ring-emerald-500 bg-white transition">
+                    <option value="STEAM校園探索路線">👉 挑戰：STEAM校園探索路線</option>
+                    <option value="華興植物誌">👉 挑戰：華興植物誌</option>
+                </select>
+                
+                <button onclick="startQuiz()" id="startBtn" class="w-full bg-emerald-500 hover:bg-emerald-600 text-white font-bold py-4 rounded-xl transition shadow-md mt-4">
+                    準備好了，開始挑戰！
+                </button>
+                <p id="loadingMsg" class="text-center text-sm text-emerald-600 font-bold hidden mt-4 animate-pulse">
+                    正在努力讀取題庫中，請稍候...
+                </p>
+            </div>
+        </div>
+
+        <div id="quizScreen" class="hidden">
+            <div class="flex justify-between items-center mb-4 text-sm font-bold text-slate-500 bg-slate-100 p-3 rounded-lg">
+                <span id="progressText">第 1 題</span>
+                <span class="text-emerald-600 bg-emerald-100 px-3 py-1 rounded-full">目前答對: <span id="scoreText">0</span> 題</span>
+            </div>
+            
+            <div id="questionContent" class="mb-6 min-h-[220px] flex items-center justify-center bg-white rounded-xl overflow-hidden border-2 border-slate-100 shadow-sm">
+                </div>
+
+            <div id="optionsArea" class="grid grid-cols-1 gap-3">
+                </div>
+        </div>
+
+        <div id="resultScreen" class="hidden text-center py-8">
+            <span class="text-6xl block mb-4">🎉</span>
+            <h2 class="text-3xl font-black text-emerald-600 mb-2">挑戰完成！</h2>
+            <p class="text-slate-600 mb-6 font-medium">您的最終答對題數為</p>
+            
+            <div class="flex justify-center items-end gap-2 mb-8">
+                <span class="text-7xl font-black text-slate-800" id="finalScore">0</span>
+                <span class="text-xl text-slate-500 font-bold mb-2">/ <span id="totalQCount">0</span> 題</span>
+            </div>
+            
+            <div class="bg-slate-50 border border-slate-200 rounded-lg p-4 mb-6">
+                <p id="savingMsg" class="text-sm text-slate-600 font-bold flex items-center justify-center gap-2">
+                    <span class="animate-spin text-lg">⏳</span> 成績上傳中...
+                </p>
+            </div>
+
+            <button onclick="location.reload()" id="restartBtn" class="w-full bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold py-4 rounded-xl transition hidden">
+                換人測驗 (重新載入)
+            </button>
+        </div>
+
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+        import { getFirestore, collection, getDocs, addDoc, serverTimestamp, query, where } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+
+        // 1. Firebase 設定 (使用您專屬的金鑰)
+        const firebaseConfig = {
+            apiKey: "AIzaSyCbM2BgbSe8Ki6ycGPMeBppWJEWKU9r7ic",
+            authDomain: "schoolplant-question.firebaseapp.com",
+            projectId: "schoolplant-question",
+            storageBucket: "schoolplant-question.firebasestorage.app",
+            messagingSenderId: "555043171839",
+            appId: "1:555043171839:web:40f6821f31e38607dd0bca",
+            measurementId: "G-FH4YQXJ5M4"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const db = getFirestore(app);
+
+        // 全域變數
+        let questions = [];
+        let currentIdx = 0;
+        let score = 0;
+        let studentInfo = {};
+
+        // 隨機打亂陣列的工具函數 (Fisher-Yates Shuffle)
+        function shuffleArray(array) {
+            for (let i = array.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [array[i], array[j]] = [array[j], array[i]];
+            }
+            return array;
+        }
+
+        // 開始測驗
+        window.startQuiz = async () => {
+            const cls = document.getElementById('stuClass').value.trim();
+            const seat = document.getElementById('stuSeat').value.trim();
+            const name = document.getElementById('stuName').value.trim();
+            const route = document.getElementById('stuRoute').value;
+
+            if(!cls || !seat || !name) {
+                return alert("⚠️ 請確實填寫班級、座號與姓名喔！");
+            }
+
+            studentInfo = { cls, seat, name, route };
+
+            // 切換按鈕狀態
+            document.getElementById('startBtn').classList.add('hidden');
+            document.getElementById('loadingMsg').classList.remove('hidden');
+
+            try {
+                // 去資料庫抓對應路線的題目
+                const qRef = collection(db, "plant_questions");
+                let qQuery;
+                
+                if (route === "華興植物誌") {
+                    // ⭐️ 如果選等級二：同時把「等級一」和「等級二」的題目都抓出來
+                    qQuery = query(qRef, where("level", "in", ["STEAM校園探索路線", "華興植物誌"]));
+                } else {
+                    // ⭐️ 如果選等級一：只抓「等級一」的題目
+                    qQuery = query(qRef, where("level", "==", route));
+                }
+                
+                const snapshot = await getDocs(qQuery);
+                
+                if(snapshot.empty) {
+                    alert("這個路線目前還沒有題目喔！請老師先到後台新增題目。");
+                    location.reload();
+                    return;
+                }
+
+                questions = [];
+                snapshot.forEach(doc => questions.push(doc.data()));
+                shuffleArray(questions); // 將題目順序打亂
+
+                questions = questions.slice(0, 20);
+
+                currentIdx = 0;
+                score = 0;
+
+                // 切換畫面
+                document.getElementById('loginScreen').classList.add('hidden');
+                document.getElementById('quizScreen').classList.remove('hidden');
+                
+                renderQuestion();
+
+            } catch(error) {
+                alert("讀取題目失敗，請確認網路連線: " + error.message);
+                location.reload();
+            }
+        };
+
+        // 渲染單一題目
+        window.renderQuestion = () => {
+            const q = questions[currentIdx];
+            document.getElementById('progressText').innerText = `第 ${currentIdx + 1} / ${questions.length} 題`;
+            document.getElementById('scoreText').innerText = score;
+
+            // 顯示圖片或文字
+            const qContent = document.getElementById('questionContent');
+            if(q.type === 'image') {
+                qContent.innerHTML = `<img src="${q.content}" class="w-full h-56 object-cover" alt="植物照片">`;
+            } else {
+                qContent.innerHTML = `<p class="p-6 text-xl font-bold text-slate-700 text-center leading-relaxed">"${q.content}"</p>`;
+            }
+
+            // 整理選項並打亂
+            let opts = [...q.options];
+            opts = opts.filter(o => o); // 過濾掉空白的選項
+            shuffleArray(opts);
+
+            const optsArea = document.getElementById('optionsArea');
+            optsArea.innerHTML = "";
+
+            // 產生選項按鈕
+            opts.forEach(opt => {
+                const btn = document.createElement('button');
+                btn.className = "w-full p-4 border-2 border-slate-200 rounded-xl font-bold text-slate-700 hover:border-emerald-500 hover:bg-emerald-50 transition text-left text-lg shadow-sm bg-white";
+                btn.innerText = opt;
+                btn.onclick = () => window.checkAnswer(opt, q.answer, btn);
+                optsArea.appendChild(btn);
+            });
+        };
+
+        // 檢查答案
+        window.checkAnswer = (selected, correct, btn) => {
+            // 鎖定所有按鈕，防止狂點
+            const allBtns = document.getElementById('optionsArea').querySelectorAll('button');
+            allBtns.forEach(b => b.disabled = true);
+
+            if(selected === correct) {
+                // 答對的樣式
+                btn.classList.replace('border-slate-200', 'border-emerald-500');
+                btn.classList.replace('text-slate-700', 'text-emerald-700');
+                btn.classList.add('bg-emerald-100');
+                score += 1; // 答對得一分
+            } else {
+                // 答錯的樣式
+                btn.classList.replace('border-slate-200', 'border-red-500');
+                btn.classList.replace('text-slate-700', 'text-red-700');
+                btn.classList.add('bg-red-100');
+                
+                // 順便標示出哪一個才是正確答案
+                allBtns.forEach(b => {
+                    if(b.innerText === correct) {
+                        b.classList.replace('border-slate-200', 'border-emerald-500');
+                        b.classList.add('bg-emerald-50');
+                    }
+                });
+            }
+            
+            document.getElementById('scoreText').innerText = score;
+
+            // 延遲 1.5 秒後跳下一題或結算
+            setTimeout(() => {
+                currentIdx++;
+                if(currentIdx < questions.length) {
+                    renderQuestion();
+                } else {
+                    finishQuiz();
+                }
+            }, 1500); 
+        };
+
+        // 結算與上傳成績
+        window.finishQuiz = async () => {
+            document.getElementById('quizScreen').classList.add('hidden');
+            document.getElementById('resultScreen').classList.remove('hidden');
+            
+            document.getElementById('finalScore').innerText = score;
+            document.getElementById('totalQCount').innerText = questions.length;
+
+            try {
+                // 將成績寫入 student_records 資料表
+                const recordsRef = collection(db, "student_records");
+                await addDoc(recordsRef, {
+                    className: studentInfo.cls,
+                    seat: studentInfo.seat,
+                    name: studentInfo.name,
+                    route: studentInfo.route,
+                    score: score,
+                    totalQuestions: questions.length,
+                    submitTime: serverTimestamp()
+                });
+                
+                document.getElementById('savingMsg').innerHTML = "✅ 太棒了！成績已成功回傳給老師！";
+                document.getElementById('savingMsg').classList.replace('text-slate-600', 'text-emerald-600');
+                document.getElementById('restartBtn').classList.remove('hidden');
+                
+            } catch(error) {
+                document.getElementById('savingMsg').innerHTML = "❌ 糟糕，成績上傳失敗：" + error.message;
+                document.getElementById('savingMsg').classList.replace('text-slate-600', 'text-red-500');
+                document.getElementById('restartBtn').classList.remove('hidden');
+            }
+        };
+    </script>
+</body>
+</html>
